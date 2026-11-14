@@ -161,16 +161,16 @@
   <section class="feat" id="featured-section" hidden>
     <div class="section-head">
       <span class="section-kicker">✦ Selección</span>
-      <h2 class="section-head-title">Destacadas</h2>
-      <p class="section-head-sub">Los perfiles más buscados de la semana.</p>
+      <h2 class="section-head-title">TOP VIP</h2>
+      <p class="section-head-sub">Los perfiles que compraron el plan de 1 mes.</p>
     </div>
     <div class="grid grid--feat" id="featured-grid"></div>
   </section>
 
-  <section class="explore">
+  <section class="explore" id="explore-section">
     <div class="section-head">
-      <h2 class="section-head-title">Explorar</h2>
-      <p class="section-head-sub">Todos los perfiles disponibles.</p>
+      <h2 class="section-head-title">RECOMMENDADOS</h2>
+      <p class="section-head-sub">Perfiles verificados recomendados para vos.</p>
     </div>
     <div class="grid" id="escorts-grid"></div>
   </section>
@@ -186,7 +186,7 @@
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       try {
-        const escorts = await galleryHelpers.fetchEscorts();
+        const escorts = await galleryHelpers.fetchEscorts(null, { excluirTrial: true });
         // La tarjeta guarda el slug de provincia: sin el catálogo mostraría
         // "tucuman" en vez de "Tucumán".
         await galleryHelpers.fetchProvincias();
@@ -207,6 +207,8 @@
         }
 
         const grid = document.getElementById('escorts-grid');
+        const exploreSection = document.getElementById('explore-section');
+        if (resto.length === 0) exploreSection.hidden = true;
         for (const escort of resto) {
           const portada = await galleryHelpers.fetchPortada(escort.id);
           grid.appendChild(galleryHelpers.renderCard(escort, portada.url));
@@ -226,6 +228,7 @@
             if (!q) {
               // Sin búsqueda: se restaura el listado original.
               featSection.hidden = true;
+              exploreSection.hidden = resto.length === 0;
               grid.classList.add('grid--slots');
               await galleryHelpers.renderGrid(resto, 'escorts-grid');
               return;
@@ -233,6 +236,7 @@
             // Buscando: las destacadas y los slots de venta ceden el lugar
             // a los resultados reales.
             featSection.hidden = true;
+            exploreSection.hidden = false;
             grid.classList.remove('grid--slots');
             const filtered = galleryHelpers.filterEscorts(escorts, { search: q });
             await galleryHelpers.renderGrid(filtered, 'escorts-grid');
