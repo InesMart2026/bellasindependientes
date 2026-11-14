@@ -77,7 +77,7 @@
 
       const { data: escort } = await window.supabaseClient
         .from('escorts')
-        .select('id, activa, visible_hasta, estado_verificacion')
+        .select('id, activa, visible_hasta, estado_verificacion, trial_empezo_at')
         .eq('user_id', user.id)
         .single();
 
@@ -138,12 +138,15 @@
             </p>
           </div>`;
       } else if (vence) {
+        const trialYaUsado = !!escort.trial_empezo_at;
         statusDiv.innerHTML = `
           <div class="plan-card" style="text-align:left;border-color:#a33;">
             <p style="color:#e66;font-size:1.1rem;margin-bottom:.5rem;">● Perfil vencido</p>
             <p style="color:var(--text-secondary);font-size:.9rem;">
-              Venció el ${vence.toLocaleDateString('es-AR')} y tu perfil ya no se muestra en el listado.
-              Tus fotos y tu verificación siguen guardadas: renová y volvés a aparecer.
+              ${trialYaUsado
+                ? 'Tu prueba de 12 horas terminó. Activá un plan para volver a aparecer.'
+                : `Venció el ${vence.toLocaleDateString('es-AR')} y tu perfil ya no se muestra en el listado.
+              Tus fotos y tu verificación siguen guardadas: renová y volvés a aparecer.`}
             </p>
           </div>`;
       } else {
