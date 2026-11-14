@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/img/favicon-192.png">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <title>Pagos — Admin Bellas Independientes</title>
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/supabase.js"></script>
+  <style>
+    :root { --danger: #e05252; }
+    body { max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+    .admin-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 2rem; }
+    .admin-head h1 { font-size: 1.5rem; }
+    .admin-gate { max-width: 420px; margin: 4rem auto; }
+    .admin-gate p { color: var(--text-secondary); margin-bottom: 1.5rem; font-size: .9rem; }
+    label { display: block; font-size: .85rem; color: var(--text-secondary); margin-bottom: .4rem; }
+    input {
+      width: 100%; background: var(--bg-secondary); border: 1px solid var(--border);
+      color: var(--text-primary); padding: .7rem; border-radius: 6px; font: inherit;
+    }
+    input:focus { outline: none; border-color: var(--gold); }
+    .msg { padding: .9rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: .9rem; display: none; }
+    .msg.ok  { display: block; background: rgba(212,175,55,.08); border: 1px solid var(--gold); color: var(--gold-light); }
+    .msg.err { display: block; background: rgba(224,82,82,.08); border: 1px solid var(--danger); color: #f0a5a5; }
+
+    .pago { border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; background: var(--bg-card); }
+    .pago-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+    .pago .perfil { font-weight: 700; font-size: .95rem; }
+    .pago .perfil a { color: var(--gold); }
+    .pago .meta { font-size: .8rem; color: var(--text-secondary); margin-bottom: .5rem; }
+    .pago .meta b { color: var(--text-primary); font-weight: 600; }
+    .pago .comprobante { font-size: .85rem; background: var(--bg-secondary); padding: .6rem .75rem; border-radius: 6px; margin-bottom: 1rem; word-break: break-all; }
+    .pago .comprobante span { color: var(--text-secondary); display: block; font-size: .75rem; margin-bottom: .2rem; text-transform: uppercase; letter-spacing: .04em; }
+    .pago-actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+    .btn-sm { padding: .5rem .9rem; font-size: .82rem; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text-primary); }
+    .btn-approve { background: var(--gold); border-color: var(--gold); color: #000; font-weight: 600; }
+    .btn-reject { color: var(--danger); border-color: var(--danger); }
+    .btn-sm:disabled { opacity: .5; cursor: default; }
+    .empty { text-align: center; color: var(--text-secondary); padding: 3rem 1rem; }
+    .logout { background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: .85rem; text-decoration: underline; width: auto; }
+  </style>
+</head>
+<body>
+  <!-- Puerta de acceso: pide la clave admin. Nunca se hardcodea. -->
+  <div id="gate" class="admin-gate">
+    <a href="/" class="header-logo" style="display:block;text-align:center;margin-bottom:1.5rem;">Bellas Independientes</a>
+    <h2 style="text-align:center;margin-bottom:1rem;">Panel de pagos</h2>
+    <p>Ingresá la clave de administración. Se guarda solo en esta pestaña y se borra al cerrarla.</p>
+    <div id="gate-msg" class="msg"></div>
+    <form id="gate-form">
+      <label for="adminkey">Clave admin</label>
+      <input type="password" id="adminkey" autocomplete="off" required>
+      <button type="submit" class="btn btn-gold" style="width:100%;margin-top:1rem;">Entrar</button>
+    </form>
+  </div>
+
+  <!-- Panel (oculto hasta validar la clave) -->
+  <div id="panel" style="display:none;">
+    <div class="admin-head">
+      <h1>Pagos por link</h1>
+      <button class="logout" id="logout">Cerrar sesión</button>
+    </div>
+
+    <div id="msg" class="msg"></div>
+
+    <div class="admin-head" style="margin-bottom:1rem;">
+      <p style="margin:0;color:var(--text-secondary);font-size:.9rem;">Pagos pendientes de aprobación manual.</p>
+      <button class="btn-sm" id="reload">Actualizar</button>
+    </div>
+
+    <div id="list"></div>
+  </div>
+
+  <script>
+    const FN_BASE = 'https://nvhjnopnonsrbyyvalvx.functions.supabase.co';
+    let ADMIN_KEY = sessionStorage.getItem('be_admin_key') || '';
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    // Supabase exige un Authorization con la anon key en toda Edge Function:
+    // sin él rechaza la request ANTES de ejecutar nuestro código y devuelve 401,
+    // lo que se confundiría con una clave admin mala. La anon key no autoriza
+    // nada acá: la autorización real es X-Admin-Key, que valida la función.
+    async function callFn(path, body) {
+      // Un fallo de red o de CORS hace que fetch lance, no que devuelva error.
+      // Sin este catch la excepción sube y deja el botón trabado en "Verificando…"
+      // sin decirle nada al admin. status 0 = no hubo respuesta del server.
+      try {
+        const res = await fetch(FN_BASE + path, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+            'apikey': SUPABASE_ANON_KEY,
+            'X-Admin-Key': ADMIN_KEY,
+          },
+          body: JSON.stringify(body || {}),
+        });
+        const data = await res.json().catch(() => ({}));
+        return { status: res.status, data };
+      } catch (err) {
+        console.error('callFn falló:', err);
+        return { status: 0, data: {} };
+      }
+    }
+
+    function showMsg(el, text, kind) {
+      el.textContent = text;
+      el.className = 'msg ' + kind;
+    }
+
+    // ── Puerta de acceso ──────────────────────────────────────────
+    document.getElementById('gate-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      ADMIN_KEY = document.getElementById('adminkey').value.trim();
+      const gateMsg = document.getElementById('gate-msg');
+      const btn = e.target.querySelector('button');
+      btn.disabled = true; btn.textContent = 'Verificando…';
+
+      // Se valida la clave intentando listar. Si es correcta, 200; si no, 401.
+      const { status } = await callFn('/admin-pagos', { accion: 'listar' });
+      btn.disabled = false; btn.textContent = 'Entrar';
+
+      if (status === 401) {
+        showMsg(gateMsg, 'Clave incorrecta.', 'err');
+        return;
+      }
+      if (status !== 200) {
+        showMsg(gateMsg, 'No se pudo conectar. Revisá que las funciones estén deployadas.', 'err');
+        return;
+      }
+      sessionStorage.setItem('be_admin_key', ADMIN_KEY);
+      document.getElementById('gate').style.display = 'none';
+      document.getElementById('panel').style.display = 'block';
+      loadPagos();
+    });
+
+    document.getElementById('logout').addEventListener('click', () => {
+      sessionStorage.removeItem('be_admin_key');
+      location.reload();
+    });
+
+    document.getElementById('reload').addEventListener('click', loadPagos);
+
+    // ── Listado ───────────────────────────────────────────────────
+    async function loadPagos() {
+      const list = document.getElementById('list');
+      const msg = document.getElementById('msg');
+      msg.className = 'msg';
+      list.innerHTML = '<p class="empty">Cargando…</p>';
+
+      const { status, data } = await callFn('/admin-pagos', { accion: 'listar' });
+
+      if (status !== 200 || !data.ok) {
+        list.innerHTML = '';
+        showMsg(msg, data.error || 'No se pudieron cargar los pagos.', 'err');
+        return;
+      }
+
+      const pagos = data.pagos || [];
+      if (!pagos.length) {
+        list.innerHTML = '<p class="empty">No hay pagos pendientes.</p>';
+        return;
+      }
+
+      list.innerHTML = pagos.map(renderPago).join('');
+    }
+
+    function renderPago(p) {
+      const fecha = new Date(p.created_at).toLocaleString('es-AR');
+      const e = p.escorts;
+      const perfilLink = e
+        ? `<a href="/perfil.html?slug=${encodeURIComponent(e.slug)}" target="_blank" rel="noopener">${esc(e.nombre)}</a> <span class="meta" style="margin:0;">(${esc(e.slug)})</span>`
+        : '<em>perfil</em>';
+      const paquete = p.packages ? p.packages.nombre : '—';
+      const monto = '$' + Number(p.monto || 0).toLocaleString('es-AR');
+      const comprobante = p.mp_payment_id ? esc(p.mp_payment_id) : '<em>sin comprobante</em>';
+
+      return `
+        <div class="pago">
+          <div class="pago-top">
+            <span class="perfil">${perfilLink}</span>
+            <span class="meta" style="margin:0;">${esc(fecha)}</span>
+          </div>
+          <div class="meta">Paquete: <b>${esc(paquete)}</b> · Monto: <b>${esc(monto)}</b></div>
+          <div class="comprobante"><span>Comprobante</span>${comprobante}</div>
+          <div class="pago-actions" data-id="${esc(p.id)}">
+            <button class="btn-sm btn-approve">Aprobar</button>
+            <button class="btn-sm btn-reject">Rechazar</button>
+          </div>
+        </div>`;
+    }
+
+    // ── Acciones (delegación de eventos) ──────────────────────────
+    document.getElementById('list').addEventListener('click', async (e) => {
+      const box = e.target.closest('.pago-actions');
+      if (!box) return;
+      const pagoId = box.dataset.id;
+      const msg = document.getElementById('msg');
+      const esAprobar = e.target.classList.contains('btn-approve');
+      const esRechazar = e.target.classList.contains('btn-reject');
+      if (!esAprobar && !esRechazar) return;
+
+      if (esAprobar && !confirm('¿Aprobar este pago? Se activan los días del paquete en el perfil.')) return;
+      if (esRechazar && !confirm('¿Rechazar este pago? La escort podrá avisar de nuevo.')) return;
+
+      setBusy(box, true);
+      const { status, data } = await callFn('/admin-pagos', {
+        accion: 'resolver',
+        pago_id: pagoId,
+        aprobar: esAprobar,
+      });
+      if (status === 200 && data.ok) {
+        showMsg(msg, esAprobar ? 'Pago aprobado.' : 'Pago rechazado.', 'ok');
+        loadPagos();
+      } else {
+        showMsg(msg, data.error || 'No se pudo resolver el pago.', 'err');
+        setBusy(box, false);
+      }
+    });
+
+    function setBusy(box, busy) {
+      box.querySelectorAll('button').forEach(b => b.disabled = busy);
+    }
+
+    // Si ya había clave en la sesión, entrar directo.
+    if (ADMIN_KEY) {
+      document.getElementById('gate').style.display = 'none';
+      document.getElementById('panel').style.display = 'block';
+      loadPagos();
+    }
+  </script>
+</body>
+</html>
