@@ -29,7 +29,7 @@
 
 ## FASE 1 — Front puro (sin DB, riesgo cero)
 
-### Tarea 1 — Quitar "Planes" del header y de la tarjeta vacía
+### Task 1: — Quitar "Planes" del header y de la tarjeta vacía
 
 **Archivos:**
 - Modificar (borrar la línea `<a href="/planes.html">Planes</a>` en el `<nav>`): `index.html`, `mujeres.html`, `hombres.html`, `trans.html`, `masajistas.html`, `perfil.html`, `denunciar.html`, `dashboard/pago-exitoso.html`, `legal/aviso-legal.html`, `legal/condiciones.html`, `legal/contacto.html`, `legal/cookies.html`, `legal/denunciar-trata.html`, `legal/dmca.html`, `legal/privacidad.html`, `legal/proteccion-menores.html`, `legal/retiro-contenido.html`, `legal/2257.html` (18 archivos).
@@ -41,7 +41,7 @@
 
 **Commit:** `feat(front): quitar link Planes del header y llevar tarjeta vacia a verificacion`
 
-### Tarea 2 — Redirects y sitemap
+### Task 2: — Redirects y sitemap
 
 **Archivos:**
 - Crear `_redirects` (raíz) con exactamente:
@@ -55,7 +55,7 @@
 
 **Commit:** `feat(seo): redirigir /planes e /invitacion al home y bajar planes del sitemap`
 
-### Tarea 3 — SEO nacional (quitar "Tucumán")
+### Task 3: — SEO nacional (quitar "Tucumán")
 
 **Archivos y reemplazos** (título, meta description, og:title, og:description de cada uno):
 - `index.html`: además, JSON-LD `WebSite` → `"name": "Bellas Independientes — Escorts en Argentina"`, `about.name` → "Directorio de escorts y acompañantes en Argentina", y `areaServed` → `{"@type": "Country", "name": "Argentina"}` (borrar City "San Miguel de Tucumán" y `containedInPlace`). Texto visible línea 129: "verificadas en Tucumán" → "verificadas en todo el país".
@@ -67,7 +67,7 @@
 
 **Commit:** `feat(seo): copy nacional — quitar Tucumán de titles, metas, og y JSON-LD`
 
-### Tarea 4 — Verificación Fase 1 + push
+### Task 4: — Verificación Fase 1 + push
 
 1. Smoke test local: `grep` de las 3 tareas.
 2. Push (timeout ≥300000) → deploy automático.
@@ -78,7 +78,7 @@
 
 ## FASE 2 — Planes nuevos + pago por link
 
-### Tarea 5 — Migración `024_planes_pago_link.sql`
+### Task 5: — Migración `024_planes_pago_link.sql`
 
 **Archivo nuevo:** `supabase/migrations/024_planes_pago_link.sql`
 
@@ -117,7 +117,7 @@ Contenido (orden):
 
 **Commit:** `feat(db): planes 7/14/30 dias con link de pago y rpc de comprobante`
 
-### Tarea 6 — Edge function `admin-pagos`
+### Task 6: — Edge function `admin-pagos`
 
 **Archivo nuevo:** `supabase/functions/admin-pagos/index.ts` — clonar el molde de `admin-kyc/index.ts` (CORS, `constantTimeEquals` sobre `X-Admin-Key`, secrets `ADMIN_API_KEY`/`SB_URL`/`SB_SERVICE_ROLE` que ya existen en el proyecto).
 
@@ -129,7 +129,7 @@ Acciones (`body.accion`):
 
 **HANDOFF:** deploy de la función (igual que se hicieron las demás).
 
-### Tarea 7 — Panel `dashboard/pagos.html`
+### Task 7: — Panel `dashboard/pagos.html`
 
 **Archivo nuevo:** clonar la estructura de `dashboard/denuncias.html` (puerta de clave admin reutilizando `sessionStorage.be_admin_key`, `callFn` con header `X-Admin-Key`, `noindex`, mismo CSS inline mínimo).
 
@@ -139,7 +139,7 @@ Acciones (`body.accion`):
 
 **Commit (T6+T7):** `feat(pagos): panel manual de aprobacion de pagos por link`
 
-### Tarea 8 — `dashboard/plan.html`
+### Task 8: — `dashboard/plan.html`
 
 **Modificar:**
 1. **Gate KYC:** después de renderizar el gate (línea 85), `return` temprano — sin verificar no se listan planes ni estado (spec D6/puerta).
@@ -154,7 +154,7 @@ Acciones (`body.accion`):
 
 **Commit:** `feat(planes): plan.html con links de pago, comprobante y gate de verificacion`
 
-### Tarea 9 — Verificación Fase 2 + push
+### Task 9: — Verificación Fase 2 + push
 
 1. **HANDOFF usuario:** aplicar 024 en SQL editor; deploy `admin-pagos`.
 2. Push → deploy.
@@ -166,7 +166,7 @@ Acciones (`body.accion`):
 
 ## FASE 3 — Trial 12 horas
 
-### Tarea 10 — Migración `025_trial_12h.sql`
+### Task 10: — Migración `025_trial_12h.sql`
 
 **Archivo nuevo:** `supabase/migrations/025_trial_12h.sql`
 
@@ -191,7 +191,7 @@ Acciones (`body.accion`):
 
 **Commit:** `feat(db): trial de 12 horas con guard de columna y activate_slot limpiando trial`
 
-### Tarea 11 — Front del trial en `dashboard/fotos.html` (+ `plan.html`)
+### Task 11: — Front del trial en `dashboard/fotos.html` (+ `plan.html`)
 
 **`dashboard/fotos.html`:**
 1. Después del fetch actual (línea 77), SELECT directo al patrón de `plan.html:57`: `escorts.select('activa, visible_hasta, trial_empezo_at').eq('user_id', user.id).single()`.
@@ -211,7 +211,7 @@ Acciones (`body.accion`):
 
 **Commit:** `feat(trial): aviso de 12 horas, limite de 1 foto y upsell a planes`
 
-### Tarea 12 — Edge function `cron-expirar-trial`
+### Task 12: — Edge function `cron-expirar-trial`
 
 **Archivo nuevo:** `supabase/functions/cron-expirar-trial/index.ts` — molde de `cron-resumen-kyc/index.ts` (guard `X-Cron-Key === CRON_SECRET`; mismos secrets).
 
@@ -227,7 +227,7 @@ Lógica (service role, idempotente):
 
 **Commit:** `feat(cron): expirar trial — borra fotos del bucket y desactiva perfil`
 
-### Tarea 13 — Verificación Fase 3 + push
+### Task 13: — Verificación Fase 3 + push
 
 1. **HANDOFF usuario:** aplicar 025; deploy `cron-expirar-trial`; programar schedule.
 2. Push → deploy.
@@ -240,7 +240,7 @@ Lógica (service role, idempotente):
 
 ## FASE 4 — Home
 
-### Tarea 14 — Secciones TOP VIP y RECOMMENDADOS
+### Task 14: — Secciones TOP VIP y RECOMMENDADOS
 
 **`js/gallery.js`:**
 - `async fetchEscorts(categoria = null, { excluirTrial = false } = {})` — si `excluirTrial`, agregar `.is('trial_empezo_at', null)` a la query (antes del `order`). Las páginas de categoría llaman igual que hoy (sin cambios).
@@ -257,7 +257,7 @@ Lógica (service role, idempotente):
 
 **Commit:** `feat(home): secciones TOP VIP y RECOMMENDADOS sin perfiles de prueba`
 
-### Tarea 15 — Verificación final + push
+### Task 15: — Verificación final + push
 
 1. Push → deploy.
 2. Smoke test completo: home (secciones on/off), 4 categorías, perfil, plan.html, fotos.html, login, denuncias, pagos panel.
