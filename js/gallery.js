@@ -113,7 +113,7 @@ window.galleryHelpers = {
   renderEmptyCard() {
     const div = document.createElement('a');
     div.className = 'card card--empty';
-    div.href = '/planes.html';
+    div.href = '/dashboard/verificacion.html';
     div.innerHTML = `
       <div class="card-empty-inner">
         <span class="card-empty-plus">+</span>
