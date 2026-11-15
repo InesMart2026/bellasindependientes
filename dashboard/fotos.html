@@ -234,6 +234,16 @@
             alert('Antes de subir, aceptá el aviso de trial de 12 horas.');
             return;
           }
+          // Validar ANTES de la RPC: activar_trial_12h consume el trial en un
+          // solo intento y un archivo inválido lo dejaría quemado con 0 fotos.
+          if (!uploadHelpers.ALLOWED_TYPES.includes(file.type)) {
+            alert('Formato no permitido. Usá JPG, PNG o WebP.');
+            return;
+          }
+          if (file.size > uploadHelpers.MAX_BYTES) {
+            alert('La imagen supera los 5MB.');
+            return;
+          }
           const { data, error } = await window.supabaseClient.rpc('activar_trial_12h');
           if (error || !data?.ok) {
             alert((data && data.error) || error?.message || 'No se pudo activar el trial de 12 horas.');
