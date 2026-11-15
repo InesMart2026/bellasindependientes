@@ -80,6 +80,26 @@ Deno.serve(async (req) => {
         if (!pago) return json({ error: 'pago no encontrado' }, 404);
         if (pago.status !== 'pending') return json({ error: 'ya no está pendiente' }, 409);
 
+        // El RLS permite insertar un pending con dias/monto arbitrarios, así que
+        // los valores del row no son confiables: se rederivan del paquete.
+        const { data: pkg, error: pkgErr } = await admin
+          .from('packages')
+          .select('dias, horas, precio_total')
+          .eq('id', pago.package_id)
+          .maybeSingle();
+        if (pkgErr) {
+          console.error('packages leer error:', pkgErr);
+          return json({ error: 'no se pudo leer el paquete' }, 500);
+        }
+        if (
+          !pkg ||
+          pago.dias !== pkg.dias ||
+          (pago.horas ?? 0) !== (pkg.horas ?? 0) ||
+          Number(pago.monto) !== Number(pkg.precio_total)
+        ) {
+          return json({ error: 'el pago no coincide con el paquete' }, 409);
+        }
+
         // El comprobante escrito por la clienta se conserva: activate_slot
         // guarda mp_payment en mp_payment_id.
         const { error: rpcErr } = await admin.rpc('activate_slot', {
