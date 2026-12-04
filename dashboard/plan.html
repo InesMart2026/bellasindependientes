@@ -40,12 +40,33 @@
       <div id="verif-gate"></div>
       <div id="plan-status"></div>
 
-      <h3 style="margin:2.5rem 0 1rem;">Renová o extendé tu visibilidad</h3>
-      <p style="color:var(--text-secondary);font-size:.9rem;margin-bottom:1.5rem;">
-        Comprás tiempo de visibilidad, por días o por horas. Si tu perfil sigue
-        activo, el tiempo se suma al vencimiento actual.
-      </p>
-      <div class="plans-grid" id="packages-offer"></div>
+      <div id="planes-seccion">
+        <h3 style="margin:2.5rem 0 1rem;">Renová o extendé tu visibilidad</h3>
+        <p style="color:var(--text-secondary);font-size:.9rem;margin-bottom:1.5rem;">
+          Comprás tiempo de visibilidad, por semanas o meses. Si tu perfil sigue
+          activo, el tiempo se suma al vencimiento actual.
+        </p>
+        <div class="plans-grid" id="packages-offer"></div>
+
+        <div class="plan-card" id="pago-form" style="max-width:520px;margin-top:1.5rem;text-align:left;">
+          <h3 style="margin-bottom:.5rem;">Ya pagué</h3>
+          <p style="color:var(--text-secondary);font-size:.9rem;margin-bottom:1rem;">
+            Enviá el número de operación o referencia del pago y lo revisamos a mano.
+          </p>
+          <div class="form-group">
+            <label for="pago-plan">Plan contratado</label>
+            <select id="pago-plan" required>
+              <option value="">Elegí tu plan</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="pago-comprobante">Comprobante del pago</label>
+            <input type="text" id="pago-comprobante" placeholder="Número de operación o referencia" required>
+          </div>
+          <button class="btn btn-gold" id="pago-enviar">Enviar comprobante</button>
+          <p id="pago-msg" style="font-size:.9rem;margin-top:.75rem;"></p>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -56,7 +77,7 @@
 
       const { data: escort } = await window.supabaseClient
         .from('escorts')
-        .select('id, activa, visible_hasta, estado_verificacion, credito_dias_gratis')
+        .select('id, activa, visible_hasta, estado_verificacion, trial_empezo_at')
         .eq('user_id', user.id)
         .single();
 
@@ -82,39 +103,10 @@
               ${enProceso ? 'Ver estado de verificación' : 'Verificar identidad'}
             </a>
           </div>`;
-      }
-
-      // ── Semana gratis por invitación ─────────────────────────
-      // Si reclamó una invitación (credito_dias_gratis > 0) y ya está
-      // verificada, puede aplicar el crédito acá. Suma los días vía la
-      // misma RPC que activate_slot; no pasa por MercadoPago.
-      if (verificada && escort.credito_dias_gratis > 0) {
-        const gate = document.getElementById('verif-gate');
-        const box = document.createElement('div');
-        box.className = 'plan-card plan-card--featured';
-        box.style.cssText = 'text-align:left;margin-bottom:1.5rem;';
-        box.innerHTML = `
-          <p style="color:var(--gold);font-size:1.1rem;margin-bottom:.5rem;">Tenés una semana gratis</p>
-          <p style="color:var(--text-secondary);font-size:.9rem;margin-bottom:1rem;">
-            Reclamaste una invitación de ${escort.credito_dias_gratis} días gratis.
-            Publicá ahora y tu perfil sale al listado sin costo.
-          </p>
-          <button class="btn btn-gold" id="usar-credito" style="display:inline-block;">Publicar mi semana gratis</button>`;
-        gate.appendChild(box);
-
-        document.getElementById('usar-credito').addEventListener('click', async (e) => {
-          const btn = e.target;
-          btn.disabled = true;
-          btn.textContent = 'Activando...';
-          const { data, error } = await window.supabaseClient.rpc('aplicar_credito_gratis');
-          if (error || !data?.ok) {
-            btn.disabled = false;
-            btn.textContent = 'Publicar mi semana gratis';
-            alert('No se pudo activar tu semana gratis. Intentá de nuevo en un momento.');
-            return;
-          }
-          window.location.reload();
-        });
+        // Sin verificar no se listan planes ni estado (spec D6/puerta):
+        // el resto de la página es para perfiles verificados.
+        document.getElementById('planes-seccion').style.display = 'none';
+        return;
       }
 
       // ── Estado del slot ──────────────────────────────────────
@@ -146,12 +138,15 @@
             </p>
           </div>`;
       } else if (vence) {
+        const trialYaUsado = !!escort.trial_empezo_at;
         statusDiv.innerHTML = `
           <div class="plan-card" style="text-align:left;border-color:#a33;">
             <p style="color:#e66;font-size:1.1rem;margin-bottom:.5rem;">● Perfil vencido</p>
             <p style="color:var(--text-secondary);font-size:.9rem;">
-              Venció el ${vence.toLocaleDateString('es-AR')} y tu perfil ya no se muestra en el listado.
-              Tus fotos y tu verificación siguen guardadas: renová y volvés a aparecer.
+              ${trialYaUsado
+                ? 'Tu prueba de 12 horas terminó. Activá un plan para volver a aparecer.'
+                : `Venció el ${vence.toLocaleDateString('es-AR')} y tu perfil ya no se muestra en el listado.
+              Tus fotos y tu verificación siguen guardadas: renová y volvés a aparecer.`}
             </p>
           </div>`;
       } else {
@@ -164,6 +159,21 @@
           </div>`;
       }
 
+      // ── Pago en revisión (recordatorio) ──────────────────────
+      // RLS de pagos permite SELECT sobre los propios.
+      const { data: pendientes } = await window.supabaseClient
+        .from('pagos')
+        .select('id')
+        .eq('status', 'pending')
+        .limit(1);
+      if (pendientes && pendientes.length) {
+        const nota = document.createElement('div');
+        nota.className = 'plan-card';
+        nota.style.cssText = 'text-align:left;margin-top:1rem;border-color:var(--gold);';
+        nota.innerHTML = '<p style="color:var(--gold);font-size:.95rem;">Tenés un pago en revisión.</p>';
+        statusDiv.appendChild(nota);
+      }
+
       // ── Paquetes disponibles ─────────────────────────────────
       const { data: packages } = await window.supabaseClient
         .from('packages')
@@ -172,39 +182,61 @@
         .order('orden');
 
       const offer = document.getElementById('packages-offer');
-      const base = 15000; // precio/día de referencia (paquete de 1 día)
-      (packages || []).forEach(pkg => {
-        const porHora = pkg.horas > 0;
-        const ahorro = porHora ? 0 : Math.round((1 - pkg.precio_dia / base) * 100);
-        const unidad = porHora ? 'hora' : 'día';
+      const activos = packages || [];
+      activos.forEach(pkg => {
         offer.innerHTML += `
           <div class="plan-card ${pkg.destacada ? 'plan-card--featured' : ''}">
             ${pkg.destacada ? '<span class="plan-badge-top">Recomendado</span>' : ''}
             <h3>${pkg.nombre}</h3>
             <div class="plan-price">$${Number(pkg.precio_total).toLocaleString('es-AR')}</div>
-            <p class="plan-perday">$${Number(pkg.precio_dia).toLocaleString('es-AR')} / ${unidad}</p>
-            ${ahorro > 0 ? `<p class="plan-save">Ahorrás ${ahorro}%</p>` : ''}
-            <button class="btn btn-gold" data-pkg="${pkg.id}">Contratar</button>
+            <p class="plan-perday">$${Number(pkg.precio_dia).toLocaleString('es-AR')} / día</p>
+            <button class="btn btn-gold" data-link="${pkg.link_pago || ''}">Contratar</button>
           </div>`;
       });
 
-      offer.addEventListener('click', async (e) => {
-        const btn = e.target.closest('button[data-pkg]');
-        if (!btn) return;
-        if (!verificada) { window.location.href = '/dashboard/verificacion.html'; return; }
+      offer.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-link]');
+        if (!btn || !btn.dataset.link) return;
+        window.open(btn.dataset.link, '_blank', 'noopener');
+      });
+
+      // ── Select del formulario "Ya pagué" ─────────────────────
+      const selectPlan = document.getElementById('pago-plan');
+      activos.forEach(pkg => {
+        const opt = document.createElement('option');
+        opt.value = pkg.id;
+        opt.textContent = `${pkg.nombre} — $${Number(pkg.precio_total).toLocaleString('es-AR')}`;
+        selectPlan.appendChild(opt);
+      });
+
+      // ── Formulario "Ya pagué" → registrar_pago_link ──────────
+      const msgPag = document.getElementById('pago-msg');
+      document.getElementById('pago-enviar').addEventListener('click', async (e) => {
+        const btn = e.target;
+        const pkgId = selectPlan.value;
+        const comprobante = document.getElementById('pago-comprobante').value.trim();
+        msgPag.style.color = 'var(--text-secondary)';
+        if (!pkgId) { msgPag.style.color = '#e66'; msgPag.textContent = 'Elegí tu plan.'; return; }
+        if (!comprobante) { msgPag.style.color = '#e66'; msgPag.textContent = 'Falta el comprobante.'; return; }
+
         btn.disabled = true;
-        btn.textContent = 'Redirigiendo...';
-        try {
-          const { data, error } = await window.supabaseClient.functions.invoke('crear-pago', {
-            body: { package_id: btn.dataset.pkg }
-          });
-          if (error || !data?.init_point) throw error || new Error('sin init_point');
-          window.location.href = data.init_point;
-        } catch (err) {
-          alert('No se pudo iniciar el pago. Intentá de nuevo en un momento.');
-          btn.disabled = false;
-          btn.textContent = 'Contratar';
+        btn.textContent = 'Enviando...';
+        const { data, error } = await window.supabaseClient.rpc('registrar_pago_link', {
+          p_package_id: pkgId,
+          p_comprobante: comprobante
+        });
+        btn.disabled = false;
+        btn.textContent = 'Enviar comprobante';
+
+        if (error || !data?.ok) {
+          msgPag.style.color = '#e66';
+          msgPag.textContent = (data && data.error) || error.message || 'No se pudo enviar el comprobante. Intentá de nuevo en un momento.';
+          return;
         }
+        msgPag.style.color = 'var(--gold)';
+        msgPag.textContent = 'Tu pago está en revisión. Te activamos el plan cuando lo verifiquemos.';
+        selectPlan.value = '';
+        document.getElementById('pago-comprobante').value = '';
       });
     });
   </script>

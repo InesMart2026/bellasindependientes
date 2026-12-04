@@ -57,6 +57,18 @@
         </button>
       </div>
 
+      <!-- Gate de trial de 12 horas: solo para perfiles sin plan activo y con trial disponible. -->
+      <div id="trial-gate" style="display:none;background:var(--card,#1a1a1a);border:1px solid var(--border,#333);border-radius:12px;padding:1.5rem;max-width:640px;margin-bottom:1.5rem;">
+        <h3 style="margin:0 0 .75rem;">Tu foto se publicará durante 12 horas</h3>
+        <p style="font-size:.9rem;color:var(--text-secondary,#aaa);line-height:1.5;margin-bottom:1rem;">
+          Pasado ese tiempo se eliminará y tu perfil dejará de verse hasta que contrates un plan.
+        </p>
+        <label style="display:flex;gap:.6rem;align-items:flex-start;cursor:pointer;font-weight:400;">
+          <input type="checkbox" id="trial-check" style="margin-top:.25rem;width:auto;">
+          <span style="font-size:.9rem;color:var(--text-secondary,#aaa);">Entendí</span>
+        </label>
+      </div>
+
       <div class="upload-area" id="upload-area" style="display:none;">
         <p style="font-size:2rem;color:var(--gold);">+</p>
         <p>Hacé click o arrastrá fotos acá</p>
@@ -78,6 +90,21 @@
       const escort = rows && rows[0];
 
       if (!escort) { window.location.href = '/dashboard/perfil.html'; return; }
+
+      // ── SELECT directo a escorts para trial_empezo_at (brief line 4) ──
+      const { data: escortData } = await window.supabaseClient
+        .from('escorts')
+        .select('activa, visible_hasta, trial_empezo_at')
+        .eq('user_id', user.id)
+        .single();
+
+      const trialData = escortData || escort;
+
+      // Estados derivados del nuevo campo trial_empezo_at
+      const now = new Date();
+      const planActivo = trialData.activa && new Date(trialData.visible_hasta) >= now;
+      const esTrial = planActivo && trialData.trial_empezo_at;
+      const trialUsado = !!trialData.trial_empezo_at && !planActivo;
 
       // ── Gate de verificación ─────────────────────────────────
       // El flujo exige verificar identidad antes de cargar fotos. Sin esto,
@@ -105,15 +132,44 @@
 
       const gate = document.getElementById('consent-gate');
       const uploadArea = document.getElementById('upload-area');
+      const trialGate = document.getElementById('trial-gate');
 
-      // Muestra el gate o el área de subida según haya consentido o no.
-      function reflectConsent(hasConsent) {
-        gate.style.display = hasConsent ? 'none' : 'block';
-        uploadArea.style.display = hasConsent ? 'flex' : 'none';
+      // ── Estados del trial (estado máquina del brief) ─────────────
+      const trialUploadRequired = !planActivo && !trialUsado; // hay que iniciar trial antes de subir
+      const trialLimited = esTrial || trialUploadRequired;    // 1 foto + upsell
+      let trialAceptado = false;
+      let trialIniciado = false;
+
+      // Si el trial ya se venció/usó: no hay subida, solo aviso con link al plan.
+      if (trialUsado) {
+        uploadArea.style.display = 'none';
+        const banner = document.createElement('div');
+        banner.className = 'plan-card';
+        banner.style.cssText = 'text-align:left;border-color:#a33;margin-bottom:1.5rem;max-width:640px;';
+        banner.innerHTML = `
+          <p style="color:#e66;font-size:1.1rem;margin-bottom:.5rem;">● Tu prueba de 12 horas terminó</p>
+          <p style="color:var(--text-secondary,#aaa);font-size:.9rem;margin-bottom:1rem;">
+            Tu prueba de 12 horas terminó: tu perfil dejó de verse y tu foto fue eliminada.
+            Activá un plan para publicar de nuevo.
+          </p>
+          <a href="/dashboard/plan.html" class="btn btn-gold" style="display:inline-block;">Ir a Mi Plan</a>`;
+        uploadArea.parentNode.insertBefore(banner, uploadArea);
+      }
+
+      // Muestra/oculta gates y área de subida según consentimiento y trial.
+      function refreshUploadVisibility() {
+        const tieneConsent = consentCheck.checked;
+        const trialOk = trialUploadRequired ? trialAceptado : true;
+        gate.style.display = tieneConsent ? 'none' : 'block';
+        trialGate.style.display = (trialUploadRequired && !trialOk) ? 'block' : 'none';
+        uploadArea.style.display = (tieneConsent && trialOk && !trialUsado) ? 'flex' : 'none';
       }
 
       const consentCheck = document.getElementById('consent-check');
       const consentAccept = document.getElementById('consent-accept');
+      const trialCheck = document.getElementById('trial-check');
+
+      consentCheck.checked = escort.consentimiento_fotos === true;
       consentCheck.addEventListener('change', () => {
         consentAccept.disabled = !consentCheck.checked;
       });
@@ -126,10 +182,14 @@
           alert('No se pudo registrar el consentimiento. Intentá de nuevo.');
           return;
         }
-        reflectConsent(true);
+        refreshUploadVisibility();
+      });
+      trialCheck.addEventListener('change', () => {
+        trialAceptado = trialCheck.checked;
+        refreshUploadVisibility();
       });
 
-      reflectConsent(escort.consentimiento_fotos === true);
+      refreshUploadVisibility();
 
       async function loadPhotos() {
         const photos = await galleryHelpers.fetchPhotos(escort.id);
@@ -158,19 +218,56 @@
         });
       }
 
+      // ── Subida con límite de trial (1 foto + upsell) ─────────────
+      async function uploadFile(file) {
+        // Límite de 1 foto cuando aplica (trial vigente o trial por iniciar).
+        const existentes = await galleryHelpers.fetchPhotos(escort.id);
+        if (trialLimited && existentes.length >= 1) {
+          alert('Subí más fotos y aparecé en TOP VIP — elegí un plan.');
+          location.href = '/dashboard/plan.html';
+          return;
+        }
+
+        // Si hay que iniciar el trial, se exige gate aceptado y se llama a la RPC.
+        if (trialUploadRequired && !trialIniciado) {
+          if (!trialAceptado) {
+            alert('Antes de subir, aceptá el aviso de trial de 12 horas.');
+            return;
+          }
+          // Validar ANTES de la RPC: activar_trial_12h consume el trial en un
+          // solo intento y un archivo inválido lo dejaría quemado con 0 fotos.
+          if (!uploadHelpers.ALLOWED_TYPES.includes(file.type)) {
+            alert('Formato no permitido. Usá JPG, PNG o WebP.');
+            return;
+          }
+          if (file.size > uploadHelpers.MAX_BYTES) {
+            alert('La imagen supera los 5MB.');
+            return;
+          }
+          const { data, error } = await window.supabaseClient.rpc('activar_trial_12h');
+          if (error || !data?.ok) {
+            alert((data && data.error) || error?.message || 'No se pudo activar el trial de 12 horas.');
+            return;
+          }
+          trialIniciado = true;
+        }
+
+        try {
+          await uploadHelpers.uploadPhoto(escort.id, file);
+        } catch (err) {
+          alert(err.message || 'No se pudo subir la imagen.');
+        }
+      }
+
       document.getElementById('upload-area').addEventListener('click', () => {
         document.getElementById('file-input').click();
       });
 
       document.getElementById('file-input').addEventListener('change', async (e) => {
         for (const file of e.target.files) {
-          try {
-            await uploadHelpers.uploadPhoto(escort.id, file);
-          } catch (err) {
-            alert(err.message || 'No se pudo subir la imagen.');
-          }
+          await uploadFile(file);
         }
-        loadPhotos();
+        await loadPhotos();
       });
 
       const area = document.getElementById('upload-area');
@@ -180,13 +277,9 @@
         e.preventDefault();
         area.style.borderColor = '';
         for (const file of e.dataTransfer.files) {
-          try {
-            await uploadHelpers.uploadPhoto(escort.id, file);
-          } catch (err) {
-            alert(err.message || 'No se pudo subir la imagen.');
-          }
+          await uploadFile(file);
         }
-        loadPhotos();
+        await loadPhotos();
       });
 
       await loadPhotos();

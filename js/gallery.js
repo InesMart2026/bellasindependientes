@@ -8,7 +8,7 @@ window.galleryHelpers = {
     }[c]));
   },
 
-  async fetchEscorts(categoria = null) {
+  async fetchEscorts(categoria = null, { excluirTrial = false } = {}) {
     // Solo perfiles pagos y vigentes. Destacadas primero (compraron posición),
     // después los planes por día, y al fondo los slots por hora: pagan menos
     // por la misma visibilidad, así que no compiten con quien compra días.
@@ -17,7 +17,12 @@ window.galleryHelpers = {
       .from('escorts')
       .select('*')
       .eq('activa', true)
-      .gte('visible_hasta', new Date().toISOString())
+      .gte('visible_hasta', new Date().toISOString());
+
+    // El home excluye trials; las páginas de categoría los siguen mostrando.
+    if (excluirTrial) query = query.is('trial_empezo_at', null);
+
+    query = query
       .order('destacada', { ascending: false })
       .order('slot_por_hora', { ascending: true })
       .order('visible_hasta', { ascending: false });
@@ -113,7 +118,7 @@ window.galleryHelpers = {
   renderEmptyCard() {
     const div = document.createElement('a');
     div.className = 'card card--empty';
-    div.href = '/planes.html';
+    div.href = '/dashboard/verificacion.html';
     div.innerHTML = `
       <div class="card-empty-inner">
         <span class="card-empty-plus">+</span>
